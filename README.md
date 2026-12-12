@@ -5,8 +5,10 @@ Offline voice input plugin for [LeanType Keyboard](https://github.com/LeanBitLab
 ## Overview
 This plugin provides fast, on-device offline speech-to-text capabilities using [whisper.cpp](https://github.com/ggerganov/whisper.cpp) for the LeanType Keyboard via an IPC AIDL contract (`IVoiceEngine`).
 
+> **Parakeet fork:** this fork (R0STEFAN/LeanType-Voice-Plugin-parakeet) adds NVIDIA/Moondream **Parakeet** GGUF models via [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) alongside the Whisper engine. The model file's GGUF architecture is detected at import time, so the same LeanType "Custom GGML Model" import accepts both. The most recently imported model is active; Whisper and Parakeet models are stored separately. Parakeet needs the arm64-v8a (or compat/x86_64) build — the 32-bit split has no Parakeet library.
+
 ## Architecture
-- **Engine**: Whisper.cpp with ARM64 NEON optimizations & JNI bridge
+- **Engines**: Whisper.cpp with ARM64 NEON optimizations & JNI bridge; transcribe.cpp (ggml) for Parakeet in a dedicated `:parakeet` worker process (the two ggml copies cannot share a process)
 - **AIDL Interface**: `com.leanbitlab.leantype.voice.IVoiceEngine`
 - **Service Action**: `com.leanbitlab.leantype.voice.offline.ENGINE`
 
@@ -59,6 +61,19 @@ For direct download links and full comparisons across English and Multilingual v
 | **FUTO Tiny (ACFT)** | ~42 MB | ⚡ Ultra-Fast | ~150 MB | Quick mobile voice typing on entry devices |
 | **FUTO Small (ACFT)** | ~252 MB | 🟡 Moderate | ~650 MB | High accuracy on modern devices |
 
+### 🏗️ Parakeet Models (this fork)
+
+Parakeet (NVIDIA FastConformer/TDT, via transcribe.cpp) GGUF models import through the same **Custom GGML Model → Import** flow: the plugin sniffs `general.architecture` from the GGUF header and routes Parakeet files to the transcribe.cpp worker, Whisper files to whisper.cpp. Only the transcribe.cpp KV schema (`stt.*`, published by `handy-computer` on Hugging Face) is supported — files converted for mudler/parakeet.cpp (`parakeet.*` keys) are rejected. If the file picker hides `.gguf` files, rename a copy to `.bin` (content is checked by header, not name).
+
+| Model | Size | Languages | Best For |
+| :--- | :---: | :--- | :--- |
+| **Parakeet Ultra Q8_0** | ~740 MB | 25 European (incl. Ukrainian), auto-detect | Highest accuracy multilingual dictation with punctuation |
+| **Parakeet Ultra Q4_K_M** | ~486 MB | 25 European, auto-detect | Same model, smaller download for constrained devices |
+| **Parakeet TDT 0.6B v3 Q8_0** | ~740 MB | 25 European, auto-detect | Upstream NVIDIA checkpoint Ultra was post-trained from |
+| **Parakeet TDT-CTC 110M** | ~90-130 MB | English | Small/fast Parakeet for low-end devices |
+
+Parakeet requires the arm64-v8a or arm64-compat APK (not `armeabi-v7a`). See [docs/MODELS.md](docs/MODELS.md).
+
 See [docs/MODELS.md](docs/MODELS.md) for direct download links.
 
 ### 4. Start Voice Typing
@@ -83,6 +98,7 @@ The plugin is an on-demand service. LeanType connects to it when you start voice
 - **"Voice plugin is not installed"**: Install the plugin APK from the [releases](https://github.com/LeanBitLab/LeanType-Voice-Plugin/releases/latest) page.
 - **"Failed to import model into voice plugin"**: Update the plugin to the latest release and import the `.bin` file again.
 - **"This device's CPU lacks the ARMv8.2 dot-product and FP16 instructions"**: Install `voice_plugin-arm64-v8a-compat.apk` from the releases page over the current plugin.
+- **Parakeet model import rejected / never becomes ready**: Only transcribe.cpp-schema Parakeet GGUF files (`general.architecture == "parakeet"` plus `stt.variant`, e.g. handy-computer's `parakeet-ultra-Q8_0.gguf`) are accepted; mudler/parakeet.cpp GGUF files use a different schema. Parakeet also requires the arm64-v8a/compat (or x86_64) APK, not `armeabi-v7a`.
 - **No text or only a part of it**: Choose a larger model, check the microphone permission of the plugin, and try a longer **Silence Timeout**.
 
 ---

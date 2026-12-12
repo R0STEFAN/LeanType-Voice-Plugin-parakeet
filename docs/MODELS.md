@@ -2,6 +2,8 @@
 
 The LeanType Offline Voice Plugin uses [whisper.cpp](https://github.com/ggerganov/whisper.cpp) for on-device speech recognition. Any quantized Whisper model in GGML format (`.bin`) can be imported into LeanType.
 
+**This fork also supports Parakeet GGUF models** (NVIDIA FastConformer/TDT) through [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). The imported file's architecture is detected from its GGUF header: Whisper files go to whisper.cpp, Parakeet files to the transcribe.cpp worker process. The most recently imported model is the active one; both are stored separately. Parakeet requires the arm64-v8a or arm64-compat APK (or x86_64) — the 32-bit `armeabi-v7a` split ships no Parakeet library.
+
 ---
 
 ## 🎙️ LeanType Whisper Models (Built-in & Direct Download)
@@ -52,11 +54,33 @@ Supports 99+ languages with automatic language detection or explicit language se
 
 ---
 
+## 🏗️ Parakeet Models (transcribe.cpp GGUF)
+
+Parakeet is NVIDIA's FastConformer transducer family. This plugin accepts the transcribe.cpp GGUF schema (`general.architecture == "parakeet"` with `stt.*` metadata), as published by [handy-computer](https://huggingface.co/handy-computer) on Hugging Face. Weights remain under their upstream licenses (NVIDIA Open Model License; Moondream derivatives CC-BY-4.0).
+
+> ⚠️ GGUF files converted for **mudler/parakeet.cpp** use a different KV schema (`parakeet.*` keys, e.g. `ultra-q8_0.gguf` in `mudler/parakeet-cpp-gguf`) and are **not** compatible — the import is rejected. Check the publisher, not just the filename.
+
+| Model Variant | File Size | Languages | Direct Download |
+| :--- | :---: | :--- | :--- |
+| **Parakeet Ultra Q8_0** (Moondream post-train of v3) | ~740 MB | 25 European incl. Ukrainian, auto-detect | [handy-computer/parakeet-ultra-gguf](https://huggingface.co/handy-computer/parakeet-ultra-gguf) |
+| **Parakeet Ultra Q4_K_M** | ~486 MB | 25 European, auto-detect | same collection, smaller quant for constrained devices |
+| **Parakeet TDT 0.6B v3 Q8_0** (NVIDIA) | ~740 MB | 25 European, auto-detect | [handy-computer/parakeet-tdt-0.6b-v3-gguf](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf) |
+| **Parakeet TDT-CTC 110M** (NVIDIA, English) | ~90-130 MB | English | [all Parakeet variants](https://github.com/handy-computer/transcribe.cpp/blob/main/docs/models/parakeet.md) |
+
+Notes:
+
+- Weights are memory-mapped by transcribe.cpp, so RAM on top of the file size is a working set of a few hundred MB, not a second full copy.
+- Multilingual Parakeet variants auto-detect the language (including Ukrainian); the LeanType language setting is a hint that unsupported models ignore.
+- The file extension does not matter to the plugin (the header is checked); if LeanType's file picker only shows `.bin` files, rename a copy of the `.gguf` to `.bin` before importing.
+- Long recordings are segmented internally by transcribe.cpp (Ultra uses its built-in voice-activity head past 30 s).
+
+---
+
 ## 📥 How to Import a Model into LeanType
 
 1. Tap one of the **Download .bin** links above to download the model file to your Android device (usually saved to your `Downloads` folder).
 2. Open **LeanType Settings → Plugins → Voice Input**.
 3. Tap **Whisper Models**.
 4. Tap **Import** on **Custom GGML Model**.
-5. Select the downloaded `.bin` file from your device storage.
-6. The model is imported into the plugin and ready to use ("Imported & Ready"). Use **Replace** to import another file or remove the custom model.
+5. Select the downloaded `.bin` file from your device storage (Parakeet `.gguf` files work too, or rename them to `.bin` if the picker hides them).
+6. The model is imported into the plugin and ready to use ("Imported & Ready"). Use **Replace** to import another file or remove the custom model. The most recently imported model (Whisper or Parakeet) becomes the active one; the other stays installed.

@@ -58,6 +58,9 @@ object VoiceConstants {
     const val ENGINE_VOSK = "vosk"
     const val ENGINE_WHISPER = "whisper"
 
+    /** Parakeet (FastConformer/TDT) GGUF models, run by transcribe.cpp in the :parakeet worker process */
+    const val ENGINE_PARAKEET = "parakeet"
+
     const val MODE_FAST = "FAST"
     const val MODE_ACCURATE = "ACCURATE"
     const val MODE_HYBRID = "HYBRID"
