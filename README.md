@@ -105,8 +105,11 @@ The plugin is an on-demand service. LeanType connects to it when you start voice
 
 ## 🏗️ Building From Source
 ```bash
+git submodule update --init --recursive   # whisper.cpp + transcribe.cpp (Parakeet)
 ./gradlew assembleDebug
 ```
+
+This fork is signed with its own release key (kept in GitHub Secrets for CI; certificate SHA-256 `5c91b0f95f26a01d5b9c777e14cae88d33931ea1d68c6b1796cb5b6b13661338`), so fork releases install as updates over each other — but not over the upstream-signed plugin, which must be uninstalled once when switching to this fork.
 The compat arm64 APK is built with `./gradlew :app:assembleRelease -PcompatCpu=true` (output in `app/build-compat`). It differs only in the compiler architecture of the native code.
 
 Debug builds use the package `com.leanbitlab.leantype.voice.offline.debug`, so they can be installed next to the release plugin. LeanType debug builds connect to the debug plugin when it is installed.
