@@ -14,6 +14,7 @@ import com.leanbitlab.leantype.voice.VoiceConstants
 import com.leanbitlab.leantype.voice.VoiceEngineInfo
 import com.leanbitlab.leantype.voice.VoiceSessionConfig
 import com.leanbitlab.leantype.voice.offline.engine.CpuSupport
+import com.leanbitlab.leantype.voice.offline.engine.ParakeetEngine
 import com.leanbitlab.leantype.voice.offline.engine.WhisperEngine
 import com.leanbitlab.leantype.voice.offline.engine.WhisperNative
 import com.leanbitlab.leantype.voice.offline.model.ModelManager
@@ -23,6 +24,7 @@ class VoiceEngineService : Service() {
 
     private lateinit var modelManager: ModelManager
     private lateinit var whisperEngine: WhisperEngine
+    private lateinit var parakeetEngine: ParakeetEngine
     @Volatile private var isSessionActive = false
 
     private val modelExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
@@ -38,7 +40,11 @@ class VoiceEngineService : Service() {
             return VoiceEngineInfo(
                 contractVersion = VoiceConstants.VOICE_CONTRACT_VERSION,
                 pluginId = "com.leanbitlab.leantype.voice.offline",
-                displayName = "LeanType Voice Plugin (Whisper)",
+                // The host selects this plugin through supportsWhisper and
+                // always imports as "whisper"; both engines live behind that
+                // slot (the imported file's architecture decides, see
+                // ModelManager), so supportsWhisper stays true.
+                displayName = "LeanType Voice Plugin (Whisper + Parakeet)",
                 supportsVosk = false,
                 supportsWhisper = true,
                 supportsHybrid = false
@@ -66,13 +72,21 @@ class VoiceEngineService : Service() {
 
         override fun unloadModel(engineType: String?) {
             enforceHost()
-            whisperEngine.releaseContext()
+            when (engineType) {
+                VoiceConstants.ENGINE_PARAKEET -> parakeetEngine.unloadModel()
+                VoiceConstants.ENGINE_WHISPER -> whisperEngine.releaseContext()
+                else -> {
+                    whisperEngine.releaseContext()
+                    parakeetEngine.unloadModel()
+                }
+            }
         }
 
         override fun deleteModel(engineType: String?) {
             enforceHost()
             val type = engineType ?: VoiceConstants.ENGINE_WHISPER
             whisperEngine.releaseContext()
+            parakeetEngine.unloadModel()
             modelManager.deleteModel(type)
         }
 
@@ -86,10 +100,11 @@ class VoiceEngineService : Service() {
 
             if (isSessionActive) {
                 whisperEngine.cancelSession()
+                parakeetEngine.cancelSession()
                 isSessionActive = false
             }
 
-            Log.i(TAG, "Starting Whisper session")
+            Log.i(TAG, "Starting ${modelManager.getActiveEngineType()} session")
 
             val wrappedCallback = object : IVoiceCallback.Stub() {
                 override fun onSessionStarted() {
@@ -122,21 +137,39 @@ class VoiceEngineService : Service() {
                 return
             }
 
-            val whisperModelFile = modelManager.getModelDir(VoiceConstants.ENGINE_WHISPER)
             if (!modelManager.isModelReady(VoiceConstants.ENGINE_WHISPER)) {
                 try { audioInput.close() } catch (_: Exception) {}
                 callback.onError(VoiceConstants.VOICE_ERROR_MODEL_MISSING, "Whisper model not ready")
                 return
             }
 
-            if (!whisperEngine.loadModel(whisperModelFile)) {
-                try { audioInput.close() } catch (_: Exception) {}
-                callback.onError(VoiceConstants.VOICE_ERROR_MODEL_INVALID, "Failed to initialize Whisper model")
-                return
+            val activeEngine = modelManager.getActiveEngineType()
+            val numThreads = if (config != null && config.cpuThreads > 0) {
+                config.cpuThreads.coerceAtMost(maxOf(1, Runtime.getRuntime().availableProcessors()))
+            } else {
+                minOf(4, maxOf(1, Runtime.getRuntime().availableProcessors()))
             }
 
             isSessionActive = true
-            whisperEngine.startSession(audioInput, wrappedCallback, config)
+            if (activeEngine == VoiceConstants.ENGINE_PARAKEET) {
+                val parakeetModelFile = modelManager.getModelDir(VoiceConstants.ENGINE_PARAKEET)
+                if (!parakeetEngine.loadModel(parakeetModelFile, numThreads)) {
+                    isSessionActive = false
+                    try { audioInput.close() } catch (_: Exception) {}
+                    callback.onError(VoiceConstants.VOICE_ERROR_MODEL_INVALID, "Failed to initialize Parakeet model")
+                    return
+                }
+                parakeetEngine.startSession(audioInput, wrappedCallback, config, parakeetModelFile)
+            } else {
+                val whisperModelFile = modelManager.getModelDir(VoiceConstants.ENGINE_WHISPER)
+                if (!whisperEngine.loadModel(whisperModelFile)) {
+                    isSessionActive = false
+                    try { audioInput.close() } catch (_: Exception) {}
+                    callback.onError(VoiceConstants.VOICE_ERROR_MODEL_INVALID, "Failed to initialize Whisper model")
+                    return
+                }
+                whisperEngine.startSession(audioInput, wrappedCallback, config)
+            }
         }
 
         override fun stopSession() {
@@ -147,12 +180,14 @@ class VoiceEngineService : Service() {
         override fun cancelSession() {
             enforceHost()
             whisperEngine.cancelSession()
+            parakeetEngine.cancelSession()
             isSessionActive = false
         }
 
         override fun release() {
             enforceHost()
             whisperEngine.releaseContext()
+            parakeetEngine.unloadModel()
             isSessionActive = false
         }
     }
@@ -160,9 +195,11 @@ class VoiceEngineService : Service() {
     override fun onCreate() {
         super.onCreate()
         whisperEngine = WhisperEngine()
+        parakeetEngine = ParakeetEngine(applicationContext)
         modelManager = ModelManager(applicationContext) { engineType ->
-            if (engineType == VoiceConstants.ENGINE_WHISPER) {
-                whisperEngine.releaseContext()
+            when (engineType) {
+                VoiceConstants.ENGINE_PARAKEET -> parakeetEngine.unloadModel()
+                VoiceConstants.ENGINE_WHISPER -> whisperEngine.releaseContext()
             }
         }
     }
@@ -174,6 +211,8 @@ class VoiceEngineService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         whisperEngine.releaseContext()
+        parakeetEngine.unloadModel()
+        parakeetEngine.close()
     }
 
     companion object {

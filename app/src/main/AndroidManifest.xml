@@ -21,5 +21,12 @@
                 <action android:name="com.leanbitlab.leantype.voice.offline.ENGINE" />
             </intent-filter>
         </service>
+
+        <!-- transcribe.cpp worker: separate process because its ggml copy
+             cannot coexist with whisper.cpp's ggml in the main process -->
+        <service
+            android:name=".worker.ParakeetWorkerService"
+            android:exported="false"
+            android:process=":parakeet" />
     </application>
 </manifest>

@@ -297,7 +297,8 @@ class WhisperEngine {
         isRunning.set(false)
     }
 
-    private fun normalizeLanguageTag(tag: String?): String? {
+    /** Shared with ParakeetEngine so both engines see the same language tag */
+    internal fun normalizeLanguageTag(tag: String?): String? {
         if (tag.isNullOrBlank()) return "auto"
         val trimmed = tag.trim().lowercase()
         if (trimmed == "auto") return "auto"

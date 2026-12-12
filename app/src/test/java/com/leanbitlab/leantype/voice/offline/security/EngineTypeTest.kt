@@ -7,9 +7,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineTypeTest {
-    @Test fun onlyWhisperNamesAModelFile() {
+    @Test fun onlyWhisperAndParakeetNameAModelFile() {
         assertTrue(ModelManager.isKnownEngine("whisper"))
-        for (name in listOf("", ".", "..", "../..", "whisper/..", "vosk")) {
+        assertTrue(ModelManager.isKnownEngine("parakeet"))
+        for (name in listOf("", ".", "..", "../..", "whisper/..", "parakeet/..", "vosk")) {
             assertFalse(name, ModelManager.isKnownEngine(name))
         }
     }
